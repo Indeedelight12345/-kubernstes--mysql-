@@ -1,0 +1,51 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: all-db-backup-to-minio
+spec:
+  schedule: "*/2 * * * *" # Every 2 minutes
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: backup-worker
+            image: alpine:latest
+            env:
+            - name: PG_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: pg-db-auth     # Match your 'kubectl get secrets'
+                  key: password
+            - name: MY_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: my-db-auth     # Match your 'kubectl get secrets'
+                  key: password
+            - name: MINIO_USER
+              valueFrom:
+                secretKeyRef:
+                  name: minio-creds-sync
+                  key: rootUser
+            - name: MINIO_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: minio-creds-sync
+                  key: rootPassword
+            command: ["/bin/sh", "-c"]
+            args:
+            - |
+              apk add --no-cache postgresql-client mariadb-client curl
+              curl https://dl.min.io/client/mc/release/linux-amd64/mc -o /usr/local/bin/mc
+              chmod +x /usr/local/bin/mc
+              
+              mc alias set myminio http://minio-service:9000 $MINIO_USER $MINIO_PASS
+              
+              echo "Starting Postgres Backup..."
+              PGPASSWORD=$PG_PASS pg_dump -h postgres -U pgadmin -d mydwl | mc pipe myminio/postgres-backups/pg-$(date +%Y%m%d%H%M).sql
+              
+              echo "Starting MySQL Backup..."
+              MYSQL_PWD=$MY_PASS mariadb-dump -h mysql -u root --ssl-mode=DISABLED inventory | mc pipe myminio/mysql-backups/mysql-$(date +%Y%m%d%H%M).sql
+              
+              echo "Backup success!"
+          restartPolicy: OnFailure

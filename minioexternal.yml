@@ -1,0 +1,21 @@
+apiVersion: external-secrets.io/v1  
+kind: ExternalSecret
+metadata:
+  name: minio-external-secret
+spec:
+  refreshInterval: "1h"
+  secretStoreRef:
+    name: minio-vault-store
+    kind: SecretStore
+  target:
+    name: minio-creds-sync # The name for the K8s Secret
+    creationPolicy: Owner
+  data:
+  - secretKey: rootUser
+    remoteRef:
+      key: data # In V2, the 'data' part of 'minio/data' is the key
+      property: rootUser
+  - secretKey: rootPassword
+    remoteRef:
+      key: data
+      property: rootPassword

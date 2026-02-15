@@ -1,0 +1,49 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: database-backups-to-minio
+spec:
+  schedule: "0 2 * * *" 
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: worker
+            image: alpine:latest
+            env:
+            - name: PG_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: pg-db-auth # From Vault
+                  key: password
+            - name: MY_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: my-db-auth # From Vault
+                  key: password
+            - name: MINIO_USER
+              valueFrom:
+                secretKeyRef:
+                  name: minio-creds-sync # From Vault
+                  key: rootUser
+            - name: MINIO_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: minio-creds-sync # From Vault
+                  key: rootPassword
+            command: ["/bin/sh", "-c"]
+            args:
+            - |
+              apk add --no-cache postgresql-client mariadb-client curl
+              curl https://dl.min.io/client/mc/release/linux-amd64/mc -o /usr/local/bin/mc
+              chmod +x /usr/local/bin/mc
+              
+              mc alias set dest http://minio-service:9000 $MINIO_USER $MINIO_PASS
+              
+              echo "Backing up Postgres..."
+              PGPASSWORD=$PG_PASS pg_dump -h postgres -U pgadmin -d mydwl | mc pipe dest/postgres-backups/dwl-$(date +%Y%m%d).sql
+              
+              echo "Backing up MySQL..."
+              MYSQL_PWD=$MY_PASS mysqldump -h mysql -u root | mc pipe dest/mysql-backups/db-$(date +%Y%m%d).sql
+          restartPolicy: OnFailure

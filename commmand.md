@@ -12,3 +12,13 @@ helm install external-secrets external-secrets/external-secrets \
 
 
     echo 'path "postgres/data/db-creds" { capabilities = ["read"] }' | vault policy write pg-custom-policy -
+
+
+    vault policy write pg-custom-policy - <<EOF
+path "postgres/*" {
+  capabilities = ["read", "list"]
+}
+path "minio/*" {
+  capabilities = ["read", "list"]
+}
+EOF
